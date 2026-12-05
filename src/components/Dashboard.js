@@ -4,7 +4,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import {
   CalendarDays, MessageCircle, Instagram, BarChart3, Users, FileText, Building2,
   Plus, ChevronLeft, ChevronRight, CheckCircle2, XCircle, Send, User, LogOut, Link2,
-  RotateCcw, Trash2, Check, Search, Copy, ChevronDown, ChevronUp, ExternalLink, Clock
+  RotateCcw, Trash2, Check, Search, Copy, ChevronDown, ChevronUp, ExternalLink, Clock, Play
 } from 'lucide-react';
 import { supabase } from '../lib/supabase';
 import { makeT } from '../lib/i18n';
@@ -55,6 +55,7 @@ export default function Dashboard({ profile, email, lang, setLang, onSignOut }) 
   const [copiedId, setCopiedId] = useState('');
   const [clientQuery, setClientQuery] = useState('');
   const [openClient, setOpenClient] = useState('');
+  const [waMessages, setWaMessages] = useState([]);
 
   // ---------- Yükləmə ----------
   async function loadClinics() {
@@ -75,11 +76,12 @@ export default function Dashboard({ profile, email, lang, setLang, onSignOut }) 
       return;
     }
     setLoading(true);
-    const [spRes, svRes, apRes, tpRes] = await Promise.all([
+    const [spRes, svRes, apRes, tpRes, wmRes] = await Promise.all([
       supabase.from('specialists').select('*').eq('clinic_id', clinicId),
       supabase.from('services').select('*').eq('clinic_id', clinicId),
       supabase.from('appointments').select('*').eq('clinic_id', clinicId).order('appt_time', { ascending: true }),
-      supabase.from('reply_templates').select('*').eq('clinic_id', clinicId).order('sort', { ascending: true })
+      supabase.from('reply_templates').select('*').eq('clinic_id', clinicId).order('sort', { ascending: true }),
+      supabase.from('wa_messages').select('*').eq('clinic_id', clinicId).order('created_at', { ascending: false }).limit(50)
     ]);
     const sp = [...(spRes.data || [])].sort((a, b) => String(a.name).localeCompare(String(b.name)));
     const sv = [...(svRes.data || [])].sort((a, b) => String(a.name_az).localeCompare(String(b.name_az)));
@@ -89,6 +91,7 @@ export default function Dashboard({ profile, email, lang, setLang, onSignOut }) 
     setFormService((cur) => (sv.some((s) => s.id === cur) ? cur : sv[0]?.id || ''));
     setAppointments(apRes.data || []);
     setTemplates(tpRes.data || []);
+    setWaMessages(wmRes?.data || []);
     setLoading(false);
   }
 
@@ -185,6 +188,19 @@ export default function Dashboard({ profile, email, lang, setLang, onSignOut }) 
     if (!activeClinic) return;
     await supabase.from('clinics').update({ [field]: !activeClinic[field] }).eq('id', clinicId);
     await loadClinics();
+  }
+
+  // ---------- WhatsApp xatırlatma ----------
+  async function simulateReply(id, answer) {
+    const { error } = await supabase.rpc('simulate_client_reply', { p_appt: id, p_answer: answer });
+    if (error) setNotice(error.message);
+    await loadAll();
+  }
+
+  async function runRemindersNow() {
+    const { data, error } = await supabase.rpc('run_reminders_now');
+    setNotice(error ? error.message : `${t('waRunDone')}: ${data ?? 0}`);
+    await loadAll();
   }
 
   // ---------- Master: klinikalar ----------
@@ -349,6 +365,19 @@ export default function Dashboard({ profile, email, lang, setLang, onSignOut }) 
     const st = STATUS_STYLE[status] || STATUS_STYLE.pending;
     return <span className={`text-[10px] font-semibold px-2 py-0.5 rounded-full ${st.cls}`}>{t(st.key)}</span>;
   };
+
+  const REMINDER_STYLE = {
+    asked: 'bg-amber-100 text-amber-700',
+    warned: 'bg-orange-100 text-orange-700',
+    confirmed: 'bg-emerald-100 text-emerald-700',
+    declined: 'bg-red-100 text-red-700',
+    expired: 'bg-red-100 text-red-700'
+  };
+  const ReminderBadge = ({ state }) => (
+    REMINDER_STYLE[state]
+      ? <span className={`text-[10px] font-semibold px-2 py-0.5 rounded-full ${REMINDER_STYLE[state]}`}>💬 {t('rem_' + state)}</span>
+      : null
+  );
 
   const DeleteButton = ({ id, onConfirm }) => (
     confirmDeleteId === id ? (
@@ -519,6 +548,7 @@ export default function Dashboard({ profile, email, lang, setLang, onSignOut }) 
                           <div className="text-xs text-slate-500">{svcName(sv)} · {sv?.price_azn} ₼ · {a.client_phone}</div>
                         </div>
                         <StatusBadge status={a.status} />
+                        <ReminderBadge state={a.reminder_state} />
                       </div>
                       <div className="mt-2 pt-2 border-t border-slate-100 flex items-center justify-between text-[11px] text-slate-500 gap-2">
                         <span className="flex items-center gap-1 truncate"><User className="w-3 h-3 shrink-0" /> {sp?.name}</span>
@@ -609,34 +639,85 @@ export default function Dashboard({ profile, email, lang, setLang, onSignOut }) 
             <div className="p-4 space-y-3">
               <div className="bg-white rounded-2xl p-4 border border-slate-200 space-y-2">
                 <h2 className="font-bold text-sm">{t('waTitle')}</h2>
-                <button onClick={() => toggleClinicFlag('wa_auto_cancel')} className="w-full flex items-center justify-between py-2 text-xs">
-                  <span>{t('waAutoCancel')}</span>
-                  <span className={`px-2 py-0.5 rounded-full font-bold ${activeClinic?.wa_auto_cancel ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-200 text-slate-600'}`}>
-                    {activeClinic?.wa_auto_cancel ? 'ON' : 'OFF'}
+                <div className="flex items-center justify-between text-xs">
+                  <span className="text-slate-500">{t('waNumber')}</span>
+                  <span className="font-semibold">{activeClinic?.whatsapp_phone || '—'}</span>
+                </div>
+                <div className="flex items-center justify-between text-xs">
+                  <span className="text-slate-500">{t('waConnection')}</span>
+                  <span className={`px-2 py-0.5 rounded-full font-bold text-[10px] ${activeClinic?.wa_connection === 'connected' ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-700'}`}>
+                    {activeClinic?.wa_connection === 'connected' ? t('waConnected') : t('waSimulation')}
+                  </span>
+                </div>
+                {activeClinic?.wa_connection !== 'connected' && <p className="text-[10px] text-slate-500">{t('waSimulationHint')}</p>}
+                <button onClick={() => toggleClinicFlag('wa_reminder_24h')} className="w-full flex items-center justify-between py-2 text-xs border-t border-slate-100">
+                  <span className="text-left">{t('waReminderToggle')}</span>
+                  <span className={`px-2 py-0.5 rounded-full font-bold ${activeClinic?.wa_reminder_24h !== false ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-200 text-slate-600'}`}>
+                    {activeClinic?.wa_reminder_24h !== false ? 'ON' : 'OFF'}
                   </span>
                 </button>
-                {waTemplates.length > 0 && (
-                  <label className="block text-[11px] text-slate-500">
-                    {t('waTemplate')}
-                    <select value={activeWaTemplate?.id || ''} onChange={(e) => setWaTemplateId(e.target.value)} className="mt-1 w-full px-3 py-2 rounded-xl border border-slate-200 text-xs bg-white text-slate-800">
-                      {waTemplates.map((x) => <option key={x.id} value={x.id}>{x.title}</option>)}
-                    </select>
-                  </label>
+                <p className="text-[10px] text-slate-500">{t('waFlowHint')}</p>
+                {isMaster && (
+                  <button onClick={runRemindersNow} className="w-full py-2 rounded-xl bg-slate-900 text-white text-xs font-semibold flex items-center justify-center gap-1"><Play className="w-3 h-3" /> {t('waRunNow')}</button>
                 )}
               </div>
-              {appointments.filter((a) => a.status !== 'cancelled' && a.appt_date >= todayIso()).map((a) => (
-                <div key={a.id} className="bg-white rounded-2xl p-3.5 border border-slate-200 space-y-2">
-                  <div className="flex justify-between text-xs font-semibold gap-2">
-                    <span className="truncate">{a.client_name} ({a.appt_date} {a.appt_time})</span>
-                    <span className="text-slate-400 shrink-0">{a.wa_state}</span>
-                  </div>
-                  <div className="flex gap-2">
-                    <button onClick={() => sendWhatsapp(a)} className="flex-1 py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-semibold flex items-center justify-center gap-1"><Send className="w-3 h-3" /> {t('waSend')}</button>
-                    <button onClick={() => updateAppt(a.id, { wa_state: 'replied', status: 'confirmed' })} className="flex-1 py-1.5 rounded-lg bg-slate-100 text-slate-700 text-xs font-semibold">{t('waConfirm')}</button>
-                    <button onClick={() => updateAppt(a.id, { status: 'cancelled' })} className="py-1.5 px-2.5 rounded-lg bg-red-50 text-red-600 text-xs font-semibold"><XCircle className="w-3.5 h-3.5" /></button>
-                  </div>
+
+              {appointments.filter((a) => ['asked', 'warned'].includes(a.reminder_state) && a.status !== 'cancelled').length > 0 && (
+                <div className="space-y-2">
+                  <h3 className="text-xs font-bold text-slate-600">{t('waAwaiting')}</h3>
+                  {appointments.filter((a) => ['asked', 'warned'].includes(a.reminder_state) && a.status !== 'cancelled').map((a) => (
+                    <div key={a.id} className="bg-white rounded-2xl p-3.5 border border-slate-200 space-y-2">
+                      <div className="flex justify-between text-xs font-semibold gap-2">
+                        <span className="truncate">{a.client_name} ({a.appt_date} {a.appt_time})</span>
+                        <ReminderBadge state={a.reminder_state} />
+                      </div>
+                      <div className="text-[10px] text-slate-500">{t('waSimulateHint')}</div>
+                      <div className="flex gap-2">
+                        <button onClick={() => simulateReply(a.id, 'yes')} className="flex-1 py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-semibold">✅ {t('waYes')}</button>
+                        <button onClick={() => simulateReply(a.id, 'no')} className="flex-1 py-1.5 rounded-lg bg-red-50 text-red-600 text-xs font-semibold">❌ {t('waNo')}</button>
+                      </div>
+                    </div>
+                  ))}
                 </div>
-              ))}
+              )}
+
+              <div className="space-y-2">
+                <h3 className="text-xs font-bold text-slate-600">{t('waMessages')}</h3>
+                {waMessages.length === 0 && <div className="text-xs text-slate-400 bg-white rounded-2xl p-4 border border-slate-200 text-center">{t('waNoMessages')}</div>}
+                {waMessages.map((m) => (
+                  <div key={m.id} className="bg-white rounded-2xl p-3 border border-slate-200 space-y-1">
+                    <div className="flex justify-between text-[10px] text-slate-500 gap-2">
+                      <span>{t('wak_' + m.kind)} · {m.to_phone}</span>
+                      <span>{new Date(m.created_at).toLocaleString(lang === 'az' ? 'az-AZ' : 'ru-RU', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}</span>
+                    </div>
+                    <div className="text-xs text-slate-800 bg-emerald-50 rounded-xl p-2 whitespace-pre-wrap">{m.body}</div>
+                    {['ask', 'warn'].includes(m.kind) && (
+                      <div className="flex gap-1 text-[10px]">
+                        <span className="px-2 py-0.5 rounded-full border border-emerald-300 text-emerald-700">{t('waYes')}</span>
+                        <span className="px-2 py-0.5 rounded-full border border-red-300 text-red-600">{t('waNo')}</span>
+                      </div>
+                    )}
+                    <div className="text-[10px] text-slate-400">{m.status === 'queued' && activeClinic?.wa_connection !== 'connected' ? t('waSimulation') : m.status}</div>
+                  </div>
+                ))}
+              </div>
+
+              <details className="bg-white rounded-2xl p-3 border border-slate-200">
+                <summary className="text-xs font-semibold text-slate-600 cursor-pointer">{t('waManual')}</summary>
+                <div className="pt-2 space-y-2">
+                  {waTemplates.length > 0 && (
+                    <select value={activeWaTemplate?.id || ''} onChange={(e) => setWaTemplateId(e.target.value)} className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs bg-white text-slate-800">
+                      {waTemplates.map((x) => <option key={x.id} value={x.id}>{x.title}</option>)}
+                    </select>
+                  )}
+                  {appointments.filter((a) => a.status !== 'cancelled' && a.appt_date >= todayIso()).map((a) => (
+                    <div key={a.id} className="flex items-center gap-2 text-xs">
+                      <span className="flex-1 truncate">{a.client_name} ({a.appt_date} {a.appt_time})</span>
+                      <button onClick={() => sendWhatsapp(a)} className="py-1 px-2 rounded-lg bg-emerald-600 text-white text-[11px] font-semibold flex items-center gap-1"><Send className="w-3 h-3" /> {t('waSend')}</button>
+                    </div>
+                  ))}
+                </div>
+              </details>
             </div>
           ) : tab === 'instagram' ? (
             <div className="p-4 space-y-3">
