@@ -13,6 +13,7 @@ export default function AuthScreen({ lang, setLang, recovery, onRecovered }) {
   const [clinicName, setClinicName] = useState('');
   const [sector, setSector] = useState('dental');
   const [location, setLocation] = useState('');
+  const [whatsapp, setWhatsapp] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [info, setInfo] = useState('');
@@ -31,7 +32,7 @@ export default function AuthScreen({ lang, setLang, recovery, onRecovered }) {
       res = await supabase.auth.signUp({
         email: email.trim(),
         password,
-        options: { emailRedirectTo: redirectTo, data: { clinic_name: clinicName.trim(), sector, location: location.trim() } }
+        options: { emailRedirectTo: redirectTo, data: { clinic_name: clinicName.trim(), sector, location: location.trim(), whatsapp: whatsapp.replace(/[^\d+]/g, '') } }
       });
       if (!res.error && !res.data.session) setInfo(t('checkEmail'));
     } else if (mode === 'forgot') {
@@ -75,6 +76,8 @@ export default function AuthScreen({ lang, setLang, recovery, onRecovered }) {
                 ))}
               </div>
               <input value={location} onChange={(e) => setLocation(e.target.value)} placeholder={t('address')} className={input} />
+              <input type="tel" required value={whatsapp} onChange={(e) => setWhatsapp(e.target.value)} placeholder={t('waNumberF')} className={input} />
+              <p className="text-[10px] text-slate-500 -mt-1">{t('waNumberHint')}</p>
             </>
           )}
           {mode !== 'recover' && (
