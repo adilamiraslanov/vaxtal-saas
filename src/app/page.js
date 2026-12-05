@@ -94,6 +94,7 @@ const I18N = {
     bookTitle: 'Onlayn Randevu Al',
     bookBtn: 'Randevunu Təsdiqlə',
     bookSuccess: 'Randevunuz qeydə alındı!',
+    bookAgain: 'Yeni randevu al',
     loading: 'Yüklənir...',
     envWarning: 'Supabase bağlantı açarları (.env) hələ əlavə edilməyib.'
   },
@@ -175,6 +176,7 @@ const I18N = {
     bookTitle: 'Онлайн-запись',
     bookBtn: 'Подтвердить запись',
     bookSuccess: 'Ваша запись сохранена!',
+    bookAgain: 'Записаться ещё',
     loading: 'Загрузка...',
     envWarning: 'Ключи Supabase (.env) ещё не добавлены.'
   }
@@ -220,6 +222,7 @@ export default function HomePage() {
   const [lang, setLang] = useState('az');
   const [clinicId, setClinicId] = useState('dental_1');
   const [role, setRole] = useState('admin');
+  const [clientOnly, setClientOnly] = useState(false);
   const [tab, setTab] = useState('calendar');
 
   const now = new Date();
@@ -257,6 +260,17 @@ export default function HomePage() {
   const [openClient, setOpenClient] = useState('');
 
   const t = (k) => (I18N[lang] && I18N[lang][k]) || k;
+
+  // Paylaşılan müştəri linki: ?c=<klinika>&book=1 – yalnız randevu forması görünür
+  useEffect(() => {
+    const p = new URLSearchParams(window.location.search);
+    const c = p.get('c');
+    if (c) setClinicId(c);
+    if (p.has('book')) {
+      setRole('client');
+      setClientOnly(true);
+    }
+  }, []);
 
   async function loadAll() {
     if (!isSupabaseConfigured) {
@@ -343,6 +357,15 @@ export default function HomePage() {
     const cur = slotStates.find((s) => s.time === formTime);
     if (!cur || cur.state !== 'free') setFormTime(firstFree);
   }, [slotStates]);
+
+  // Müştəri formunda bu gün boş vaxt qalmayıbsa – avtomatik sabaha keç
+  useEffect(() => {
+    if (role === 'client' && !loading && selectedDate === todayIso() && !firstFree) {
+      const d = new Date();
+      d.setDate(d.getDate() + 1);
+      setSelectedDate(toIso(d));
+    }
+  }, [role, loading, firstFree, selectedDate]);
 
   async function handleCreateAppt(e) {
     e.preventDefault();
@@ -643,6 +666,7 @@ export default function HomePage() {
   return (
     <div className="min-h-screen flex flex-col items-center py-0 sm:py-6 px-0 sm:px-4">
       {/* Top Bar */}
+      {!clientOnly && (
       <div className="w-full max-w-[440px] bg-slate-900 text-white px-3.5 py-2.5 sm:rounded-t-3xl flex items-center justify-between gap-2 text-xs">
         <div className="inline-flex bg-slate-800 rounded-lg p-0.5">
           <button onClick={() => { setClinicId('dental_1'); setSpecFilter('all'); }} className={`px-2 py-1 rounded-md ${isDental ? 'bg-teal-600' : 'text-slate-300'}`}>🦷 Diş</button>
@@ -656,9 +680,10 @@ export default function HomePage() {
           {lang.toUpperCase()}
         </button>
       </div>
+      )}
 
       {/* Mobile Shell */}
-      <div className="w-full max-w-[440px] bg-white min-h-[740px] sm:rounded-b-3xl shadow-xl border border-slate-200 flex flex-col relative overflow-hidden">
+      <div className={`w-full max-w-[440px] bg-white min-h-[740px] sm:rounded-b-3xl ${clientOnly ? 'sm:rounded-t-3xl' : ''} shadow-xl border border-slate-200 flex flex-col relative overflow-hidden`}>
         <header className="px-4 py-3.5 border-b border-slate-100">
           <h1 className="font-bold text-slate-900 text-lg">{activeClinic?.brand_name || APP_NAME}</h1>
           <p className="text-xs text-slate-500">
@@ -684,8 +709,8 @@ export default function HomePage() {
               <div className="p-6 text-center space-y-3 mt-6">
                 <CheckCircle2 className="w-12 h-12 text-emerald-600 mx-auto" />
                 <p className="text-sm font-bold text-slate-900">{t('bookSuccess')}</p>
-                <button onClick={() => { setRole('admin'); setBookSuccess(false); }} className={`w-full py-3 rounded-xl text-white font-semibold text-xs ${accentBg}`}>
-                  {t('panel')}
+                <button onClick={() => { if (!clientOnly) setRole('admin'); setBookSuccess(false); }} className={`w-full py-3 rounded-xl text-white font-semibold text-xs ${accentBg}`}>
+                  {clientOnly ? t('bookAgain') : t('panel')}
                 </button>
               </div>
             ) : (
