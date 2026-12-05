@@ -371,8 +371,12 @@ export default function Dashboard({ profile, email, lang, setLang, onSignOut }) 
     warned: 'bg-orange-100 text-orange-700',
     confirmed: 'bg-emerald-100 text-emerald-700',
     declined: 'bg-red-100 text-red-700',
-    expired: 'bg-red-100 text-red-700'
+    expired: 'bg-red-100 text-red-700',
+    resched_asked: 'bg-violet-100 text-violet-700',
+    resched_yes: 'bg-sky-100 text-sky-700',
+    resched_no: 'bg-slate-200 text-slate-600'
   };
+  const isAwaiting = (a) => (['asked', 'warned'].includes(a.reminder_state) && a.status !== 'cancelled') || a.reminder_state === 'resched_asked';
   const ReminderBadge = ({ state }) => (
     REMINDER_STYLE[state]
       ? <span className={`text-[10px] font-semibold px-2 py-0.5 rounded-full ${REMINDER_STYLE[state]}`}>💬 {t('rem_' + state)}</span>
@@ -662,18 +666,18 @@ export default function Dashboard({ profile, email, lang, setLang, onSignOut }) 
                 )}
               </div>
 
-              {appointments.filter((a) => ['asked', 'warned'].includes(a.reminder_state) && a.status !== 'cancelled').length > 0 && (
+              {appointments.filter(isAwaiting).length > 0 && (
                 <div className="space-y-2">
                   <h3 className="text-xs font-bold text-slate-600">{t('waAwaiting')}</h3>
-                  {appointments.filter((a) => ['asked', 'warned'].includes(a.reminder_state) && a.status !== 'cancelled').map((a) => (
+                  {appointments.filter(isAwaiting).map((a) => (
                     <div key={a.id} className="bg-white rounded-2xl p-3.5 border border-slate-200 space-y-2">
                       <div className="flex justify-between text-xs font-semibold gap-2">
                         <span className="truncate">{a.client_name} ({a.appt_date} {a.appt_time})</span>
                         <ReminderBadge state={a.reminder_state} />
                       </div>
-                      <div className="text-[10px] text-slate-500">{t('waSimulateHint')}</div>
+                      <div className="text-[10px] text-slate-500">{a.reminder_state === 'resched_asked' ? t('waReschedQ') : t('waSimulateHint')}</div>
                       <div className="flex gap-2">
-                        <button onClick={() => simulateReply(a.id, 'yes')} className="flex-1 py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-semibold">✅ {t('waYes')}</button>
+                        <button onClick={() => simulateReply(a.id, 'yes')} className="flex-1 py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-semibold">✅ {a.reminder_state === 'resched_asked' ? t('waYesPlain') : t('waYes')}</button>
                         <button onClick={() => simulateReply(a.id, 'no')} className="flex-1 py-1.5 rounded-lg bg-red-50 text-red-600 text-xs font-semibold">❌ {t('waNo')}</button>
                       </div>
                     </div>
@@ -691,9 +695,9 @@ export default function Dashboard({ profile, email, lang, setLang, onSignOut }) 
                       <span>{new Date(m.created_at).toLocaleString(lang === 'az' ? 'az-AZ' : 'ru-RU', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}</span>
                     </div>
                     <div className="text-xs text-slate-800 bg-emerald-50 rounded-xl p-2 whitespace-pre-wrap">{m.body}</div>
-                    {['ask', 'warn'].includes(m.kind) && (
+                    {['ask', 'warn', 'resched_ask'].includes(m.kind) && (
                       <div className="flex gap-1 text-[10px]">
-                        <span className="px-2 py-0.5 rounded-full border border-emerald-300 text-emerald-700">{t('waYes')}</span>
+                        <span className="px-2 py-0.5 rounded-full border border-emerald-300 text-emerald-700">{m.kind === 'resched_ask' ? t('waYesPlain') : t('waYes')}</span>
                         <span className="px-2 py-0.5 rounded-full border border-red-300 text-red-600">{t('waNo')}</span>
                       </div>
                     )}
